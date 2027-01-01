@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>七草粥、77秒</title>
-<meta name="description" content="七草粥がゆっくり煮えるのを、ただ眺めるだけの77秒。">
+<meta name="description" content="ただ眺めるだけの七草粥。77秒。">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { height:100%; overflow:hidden; }
@@ -45,7 +45,7 @@
 </div>
 <script>
 "use strict";
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
 let W=0,H=0,DPR=1,cx=0,cy=0,R=0;
 function resize(){
   DPR=Math.min(devicePixelRatio||1,2);
@@ -56,59 +56,237 @@ function resize(){
 }
 addEventListener('resize',resize); resize();
 
-const HERBS=[
-  {name:'せり',     col:'#5d8a4a', dark:'#3f6631', n:5, len:1.0},
-  {name:'なずな',   col:'#6f9a55', dark:'#4c7038', n:4, len:0.8},
-  {name:'ごぎょう', col:'#a9bb8e', dark:'#7d9263', n:4, len:0.7},
-  {name:'はこべら', col:'#4e7d3e', dark:'#35592a', n:5, len:0.65},
-  {name:'ほとけのざ',col:'#7fae5c', dark:'#557c3c', n:7, len:0.75},
-  {name:'すずな',   col:'#8fae6a', dark:'#64824a', n:3, len:0.9},
-  {name:'すずしろ', col:'#7d9c5f', dark:'#57703f', n:3, len:1.1},
-];
-const leaves=[];
-HERBS.forEach((h,hi)=>{
-  for(let i=0;i<h.n;i++){
-    const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.78;
-    leaves.push({h, hi, a, r, rot:Math.random()*Math.PI*2,
-      spin:(Math.random()-.5)*0.02, bob:Math.random()*Math.PI*2,
-      size:(0.065+Math.random()*0.04)*h.len, drift:0.0004+Math.random()*0.0007});
+/* ---------- 流れの場（指の線がそのまま流れになる） ---------- */
+const GN=26;                       // 格子の数
+const flow=new Float32Array(GN*GN*2);
+function splat(x,y,vx,vy,radius){
+  // x,y は中心基準・R=1 の座標。radius も同じ単位
+  const gx=(x+1)/2*(GN-1), gy=(y+1)/2*(GN-1);
+  const gr=radius/2*(GN-1);
+  const x0=Math.max(0,Math.floor(gx-gr)), x1=Math.min(GN-1,Math.ceil(gx+gr));
+  const y0=Math.max(0,Math.floor(gy-gr)), y1=Math.min(GN-1,Math.ceil(gy+gr));
+  for(let j=y0;j<=y1;j++) for(let i=x0;i<=x1;i++){
+    const d=Math.hypot(i-gx,j-gy)/gr;
+    if(d>=1) continue;
+    const w=(1-d)*(1-d);
+    const k=(j*GN+i)*2;
+    flow[k]+=vx*w; flow[k+1]+=vy*w;
   }
-});
-const grains=[]; // 米粒
-for(let i=0;i<130;i++){
-  const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.92;
-  grains.push({a,r,rot:Math.random()*Math.PI,s:0.008+Math.random()*0.008,bob:Math.random()*Math.PI*2});
 }
-const bubbles=[], steams=[], ripples=[];
-let stirPower=0, dragVel=0, t0=performance.now();
+function sampleFlow(x,y,out){
+  const gx=Math.max(0,Math.min(GN-1.001,(x+1)/2*(GN-1)));
+  const gy=Math.max(0,Math.min(GN-1.001,(y+1)/2*(GN-1)));
+  const i=Math.floor(gx), j=Math.floor(gy), fx=gx-i, fy=gy-j;
+  const k=(j*GN+i)*2;
+  out.x=(flow[k]*(1-fx)+flow[k+2]*fx)*(1-fy)+(flow[k+GN*2]*(1-fx)+flow[k+GN*2+2]*fx)*fy;
+  out.y=(flow[k+1]*(1-fx)+flow[k+3]*fx)*(1-fy)+(flow[k+GN*2+1]*(1-fx)+flow[k+GN*2+3]*fx)*fy;
+}
+const tmpFlow=new Float32Array(GN*GN*2);
+function stepFlow(){
+  // 減衰＋にじみ（拡散）
+  for(let j=0;j<GN;j++) for(let i=0;i<GN;i++){
+    const k=(j*GN+i)*2;
+    let sx=flow[k]*2, sy=flow[k+1]*2, n=2;
+    if(i>0){sx+=flow[k-2];sy+=flow[k-1];n++;}
+    if(i<GN-1){sx+=flow[k+2];sy+=flow[k+3];n++;}
+    if(j>0){sx+=flow[k-GN*2];sy+=flow[k-GN*2+1];n++;}
+    if(j<GN-1){sx+=flow[k+GN*2];sy+=flow[k+GN*2+1];n++;}
+    tmpFlow[k]=sx/n*0.985; tmpFlow[k+1]=sy/n*0.985;
+  }
+  flow.set(tmpFlow);
+}
 
-function spawnBubble(){
-  const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.85;
-  bubbles.push({x:cx+Math.cos(a)*r*R, y:cy+Math.sin(a)*r*R*0.94, r:1+Math.random()*3, life:0, max:140+Math.random()*160});
+/* ---------- 七草：種類ごとに形を変える ---------- */
+const KINDS=['seri','nazuna','gogyo','hakobera','hotokenoza','suzuna','suzushiro'];
+const pieces=[];
+function scatter(kind,count,size){
+  for(let i=0;i<count;i++){
+    const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.8;
+    pieces.push({kind,x:Math.cos(a)*r,y:Math.sin(a)*r*0.91,vx:0,vy:0,
+      rot:Math.random()*Math.PI*2,spin:(Math.random()-.5)*0.004,
+      size:size*(0.85+Math.random()*0.35),bob:Math.random()*Math.PI*2});
+  }
 }
-function spawnSteam(){
-  const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.6;
-  steams.push({x:cx+Math.cos(a)*r*R, y:cy+Math.sin(a)*r*R*0.9, r:14+Math.random()*26,
-    vy:-(0.18+Math.random()*0.25), vx:(Math.random()-.5)*0.12, life:0, max:420+Math.random()*300});
+scatter('seri',5,0.115);        // せり：ギザギザ三つ葉
+scatter('nazuna',5,0.10);       // なずな：小さい白花とハートの実
+scatter('gogyo',5,0.11);        // ごぎょう：白っぽく丸い葉
+scatter('hakobera',5,0.10);     // はこべら：対生の小さい丸葉
+scatter('hotokenoza',5,0.115);  // ほとけのざ：丸いロゼット＋黄色い花
+scatter('suzuna',4,0.13);       // すずな：波打つ葉＋丸い白い根
+scatter('suzushiro',4,0.14);    // すずしろ：切れ込み葉＋長い白い根
+
+const grains=[];
+for(let i=0;i<150;i++){
+  const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.9;
+  grains.push({x:Math.cos(a)*r,y:Math.sin(a)*r*0.91,vx:0,vy:0,
+    rot:Math.random()*Math.PI,s:0.009+Math.random()*0.009,bob:Math.random()*Math.PI*2});
+}
+const bubbles=[],steams=[],ripples=[];
+let stirPower=0;
+const F={x:0,y:0};
+
+function moveParticle(p,dt,flowGain){
+  sampleFlow(p.x,p.y,F);
+  // ほんのり時計回りの自転流（煮える感じ）
+  const swirl=0.006+stirPower*0.05;
+  p.vx+=(F.x*flowGain - p.y*swirl*0.016 - p.vx)*0.12;
+  p.vy+=(F.y*flowGain + p.x*swirl*0.016 - p.vy)*0.12;
+  p.x+=p.vx*dt; p.y+=p.vy*dt;
+  // お椀の縁で跳ね返る（楕円）
+  const e=(p.x*p.x)/0.86+(p.y*p.y)/0.72;
+  if(e>1){
+    const s=1/Math.sqrt(e);
+    p.x*=s; p.y*=s;
+    p.vx*=-0.3; p.vy*=-0.3;
+  }
 }
 
-function leafPath(x,y,size,rot){
-  ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+/* ---------- 葉っぱの描き分け ---------- */
+function leafShape(len,wid,serrated){
   ctx.beginPath();
-  ctx.moveTo(0,-size);
-  ctx.quadraticCurveTo(size*0.75,-size*0.25,0,size);
-  ctx.quadraticCurveTo(-size*0.75,-size*0.25,0,-size);
-  ctx.fill();
-  ctx.strokeStyle='rgba(255,255,240,.35)'; ctx.lineWidth=1;
-  ctx.beginPath(); ctx.moveTo(0,-size*0.85); ctx.lineTo(0,size*0.85); ctx.stroke();
+  if(serrated){
+    const teeth=6;
+    ctx.moveTo(0,-len);
+    for(let i=1;i<=teeth;i++){
+      const t=i/teeth, y=-len+2*len*t, w=wid*Math.sin(Math.PI*t)*(i%2?0.72:1);
+      ctx.lineTo(w,y-len/teeth*0.5); ctx.lineTo(w*0.55,y);
+    }
+    for(let i=teeth;i>=1;i--){
+      const t=i/teeth, y=-len+2*len*t, w=wid*Math.sin(Math.PI*t)*(i%2?0.72:1);
+      ctx.lineTo(-w*0.55,y); ctx.lineTo(-w,y-len/teeth*0.5);
+    }
+  }else{
+    ctx.moveTo(0,-len);
+    ctx.quadraticCurveTo(wid,-len*0.2,0,len);
+    ctx.quadraticCurveTo(-wid,-len*0.2,0,-len);
+  }
+  ctx.closePath(); ctx.fill();
+}
+function stem(x1,y1,x2,y2,col,w){
+  ctx.strokeStyle=col; ctx.lineWidth=w; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+}
+function drawPiece(p,t){
+  const s=p.size*R;
+  const x=cx+p.x*R, y=cy+p.y*R+Math.sin(t*0.8+p.bob)*2;
+  ctx.save(); ctx.translate(x,y); ctx.rotate(p.rot);
+  ctx.shadowColor='rgba(90,70,30,.35)'; ctx.shadowBlur=4; ctx.shadowOffsetY=3;
+  switch(p.kind){
+    case 'seri':{ // ギザギザの三つ葉、鮮やかな緑
+      stem(0,s*0.9,0,-s*0.1,'#4c7a38',s*0.09);
+      ctx.fillStyle='#4e8a3a';
+      for(const a of[-0.7,0,0.7]){
+        ctx.save(); ctx.translate(Math.sin(a)*s*0.55,-Math.cos(a)*s*0.45); ctx.rotate(a);
+        leafShape(s*0.62,s*0.42,true); ctx.restore();
+      }
+      break;}
+    case 'nazuna':{ // 細い茎に小さい白花とハート型の実
+      stem(0,s*0.95,0,-s*0.95,'#6b8a4e',s*0.06);
+      ctx.fillStyle='#5d8a45';
+      for(let i=0;i<4;i++){
+        const yy=s*0.55-i*s*0.34, dir=i%2?1:-1;
+        ctx.save(); ctx.translate(dir*s*0.34,yy); ctx.rotate(dir*1.15);
+        leafShape(s*0.34,s*0.2,false); ctx.restore();
+        // ハートの実
+        ctx.save(); ctx.translate(-dir*s*0.3,yy-s*0.18);
+        ctx.fillStyle='#9db877';
+        ctx.beginPath();
+        ctx.moveTo(0,s*0.2);
+        ctx.quadraticCurveTo(-s*0.24,-s*0.05,0,-s*0.14);
+        ctx.quadraticCurveTo(s*0.24,-s*0.05,0,s*0.2);
+        ctx.fill(); ctx.restore();
+        ctx.fillStyle='#5d8a45';
+      }
+      ctx.fillStyle='#fdfdf4';
+      for(let i=0;i<5;i++){
+        const a=i/5*Math.PI*2;
+        ctx.beginPath(); ctx.arc(Math.cos(a)*s*0.13,-s*0.98+Math.sin(a)*s*0.13,s*0.1,0,Math.PI*2); ctx.fill();
+      }
+      ctx.fillStyle='#f2c14e';
+      ctx.beginPath(); ctx.arc(0,-s*0.98,s*0.08,0,Math.PI*2); ctx.fill();
+      break;}
+    case 'gogyo':{ // 白っぽくふわっとした丸葉
+      ctx.fillStyle='#b7c69c';
+      for(let i=0;i<6;i++){
+        const a=i/6*Math.PI*2;
+        ctx.save(); ctx.translate(Math.cos(a)*s*0.42,Math.sin(a)*s*0.42); ctx.rotate(a+Math.PI/2);
+        leafShape(s*0.55,s*0.4,false); ctx.restore();
+      }
+      ctx.fillStyle='#cdd9b4';
+      ctx.beginPath(); ctx.arc(0,0,s*0.34,0,Math.PI*2); ctx.fill();
+      break;}
+    case 'hakobera':{ // 茎に対生する小さい丸葉＋白い小花
+      stem(0,s*0.95,0,-s*0.8,'#4a7a3c',s*0.07);
+      ctx.fillStyle='#3f7d34';
+      for(let i=0;i<3;i++){
+        const yy=s*0.5-i*s*0.5;
+        for(const dir of[-1,1]){
+          ctx.save(); ctx.translate(dir*s*0.36,yy); ctx.rotate(dir*1.35);
+          leafShape(s*0.42,s*0.3,false); ctx.restore();
+        }
+      }
+      ctx.fillStyle='#ffffff';
+      for(let i=0;i<5;i++){
+        const a=i/5*Math.PI*2;
+        ctx.beginPath(); ctx.arc(Math.cos(a)*s*0.12,-s*0.88+Math.sin(a)*s*0.12,s*0.09,0,Math.PI*2); ctx.fill();
+      }
+      break;}
+    case 'hotokenoza':{ // 丸く波打つ葉のロゼット＋黄色い花
+      ctx.fillStyle='#6da354';
+      for(let i=0;i<7;i++){
+        const a=i/7*Math.PI*2;
+        ctx.save(); ctx.translate(Math.cos(a)*s*0.45,Math.sin(a)*s*0.45); ctx.rotate(a+Math.PI/2);
+        ctx.beginPath(); ctx.arc(0,0,s*0.36,0,Math.PI*2); ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle='#7fb45e';
+      ctx.beginPath(); ctx.arc(0,0,s*0.4,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#f2c14e';
+      for(const[fx,fy]of[[0.2,-0.15],[-0.25,0.1],[0.05,0.3]]){
+        ctx.beginPath(); ctx.arc(fx*s,fy*s,s*0.11,0,Math.PI*2); ctx.fill();
+      }
+      break;}
+    case 'suzuna':{ // 波打つ大きい葉＋丸い白い根（かぶ）
+      ctx.fillStyle='#5c8f46';
+      for(const a of[-0.55,0,0.55]){
+        ctx.save(); ctx.translate(Math.sin(a)*s*0.4,-s*0.35); ctx.rotate(a);
+        leafShape(s*0.72,s*0.4,true); ctx.restore();
+      }
+      const root=ctx.createRadialGradient(-s*0.15,s*0.35,s*0.05,0,s*0.5,s*0.55);
+      root.addColorStop(0,'#ffffff'); root.addColorStop(1,'#e6ddc4');
+      ctx.fillStyle=root;
+      ctx.beginPath(); ctx.arc(0,s*0.5,s*0.46,0,Math.PI*2); ctx.fill();
+      stem(0,s*0.92,s*0.08,s*1.12,'#d8cdb0',s*0.05);
+      break;}
+    case 'suzushiro':{ // 切れ込みの長い葉＋細長い白い根（だいこん）
+      ctx.fillStyle='#54853f';
+      for(const a of[-0.45,0,0.45]){
+        ctx.save(); ctx.translate(Math.sin(a)*s*0.35,-s*0.5); ctx.rotate(a);
+        leafShape(s*0.8,s*0.3,true); ctx.restore();
+      }
+      const root=ctx.createLinearGradient(-s*0.2,0,s*0.2,0);
+      root.addColorStop(0,'#e9e0c8'); root.addColorStop(.5,'#ffffff'); root.addColorStop(1,'#e2d7ba');
+      ctx.fillStyle=root;
+      ctx.beginPath();
+      ctx.moveTo(-s*0.2,-s*0.05);
+      ctx.quadraticCurveTo(-s*0.16,s*0.7,0,s*1.15);
+      ctx.quadraticCurveTo(s*0.16,s*0.7,s*0.2,-s*0.05);
+      ctx.quadraticCurveTo(0,s*0.08,-s*0.2,-s*0.05);
+      ctx.fill();
+      break;}
+  }
   ctx.restore();
 }
 
+/* ---------- 描画ループ ---------- */
+let t0=performance.now(), lastNow=t0;
 function draw(now){
   const t=(now-t0)/1000;
+  const dt=Math.min((now-lastNow)/16.7,3); lastNow=now;
+  stirPower*=0.995;
+  stepFlow();
   ctx.clearRect(0,0,W,H);
 
-  // 卓の影とお椀
   const glow=ctx.createRadialGradient(cx,cy,R*0.2,cx,cy,R*1.9);
   glow.addColorStop(0,'rgba(255,236,190,.16)'); glow.addColorStop(1,'rgba(255,236,190,0)');
   ctx.fillStyle=glow; ctx.fillRect(0,0,W,H);
@@ -120,11 +298,9 @@ function draw(now){
   bowl.addColorStop(0,'#8a4b34'); bowl.addColorStop(.75,'#6e3826'); bowl.addColorStop(1,'#4c2417');
   ctx.beginPath(); ctx.ellipse(cx,cy,R*1.13,R*1.02,0,0,Math.PI*2);
   ctx.fillStyle=bowl; ctx.fill();
-
   ctx.beginPath(); ctx.ellipse(cx,cy,R*1.02,R*0.93,0,0,Math.PI*2);
   ctx.fillStyle='#3d1e12'; ctx.fill();
 
-  // お粥
   const por=ctx.createRadialGradient(cx-R*0.25,cy-R*0.3,R*0.1,cx,cy,R);
   por.addColorStop(0,'#f7f0da'); por.addColorStop(.7,'#efe3c2'); por.addColorStop(1,'#e2d0a4');
   ctx.beginPath(); ctx.ellipse(cx,cy,R,R*0.91,0,0,Math.PI*2);
@@ -133,71 +309,52 @@ function draw(now){
   ctx.save();
   ctx.beginPath(); ctx.ellipse(cx,cy,R,R*0.91,0,0,Math.PI*2); ctx.clip();
 
-  // ゆらぎ（混ぜると強くなる）
-  stirPower*=0.995; dragVel*=0.96;
-  const swirl=0.00035+stirPower*0.004+dragVel;
-
   for(const g of grains){
-    g.a+=swirl*(1.1-g.r);
-    const x=cx+Math.cos(g.a)*g.r*R, y=cy+Math.sin(g.a)*g.r*R*0.91+Math.sin(t*0.7+g.bob)*1.2;
-    ctx.save(); ctx.translate(x,y); ctx.rotate(g.rot+g.a);
+    moveParticle(g,dt,0.9);
+    g.rot+=Math.hypot(g.vx,g.vy)*0.6;
+    const x=cx+g.x*R, y=cy+g.y*R+Math.sin(t*0.7+g.bob)*1.2;
+    ctx.save(); ctx.translate(x,y); ctx.rotate(g.rot);
     ctx.fillStyle='rgba(255,252,240,.85)';
     ctx.beginPath(); ctx.ellipse(0,0,g.s*R,g.s*R*0.45,0,0,Math.PI*2); ctx.fill();
     ctx.restore();
   }
 
-  // 泡
-  if(Math.random()<0.10+stirPower*0.25) spawnBubble();
+  if(Math.random()<0.10+stirPower*0.25){
+    const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.85;
+    bubbles.push({x:cx+Math.cos(a)*r*R,y:cy+Math.sin(a)*r*R*0.91,r:1+Math.random()*3,life:0,max:140+Math.random()*160});
+  }
   for(let i=bubbles.length-1;i>=0;i--){
     const b=bubbles[i]; b.life++;
     const p=b.life/b.max;
-    if(p>=1){ bubbles.splice(i,1); continue; }
-    const rr=b.r*(0.4+p*1.1);
-    ctx.beginPath(); ctx.arc(b.x,b.y,rr,0,Math.PI*2);
+    if(p>=1){bubbles.splice(i,1);continue;}
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r*(0.4+p*1.1),0,Math.PI*2);
     ctx.fillStyle=`rgba(255,255,248,${0.35*(1-p)})`; ctx.fill();
     ctx.strokeStyle=`rgba(190,170,120,${0.4*(1-p)})`; ctx.stroke();
   }
 
-  // 波紋
   for(let i=ripples.length-1;i>=0;i--){
     const rp=ripples[i]; rp.r+=1.6; rp.a*=0.965;
-    if(rp.a<0.01){ ripples.splice(i,1); continue; }
+    if(rp.a<0.01){ripples.splice(i,1);continue;}
     ctx.beginPath(); ctx.ellipse(rp.x,rp.y,rp.r,rp.r*0.9,0,0,Math.PI*2);
     ctx.strokeStyle=`rgba(255,255,245,${rp.a})`; ctx.lineWidth=1.6; ctx.stroke();
   }
 
-  // 七草
-  for(const lf of leaves){
-    lf.a+=swirl*(1.15-lf.r)+lf.drift*0.2;
-    lf.rot+=lf.spin*(1+stirPower*6);
-    const breathe=Math.sin(t*0.45+lf.bob)*0.012;
-    const x=cx+Math.cos(lf.a)*(lf.r+breathe)*R;
-    const y=cy+Math.sin(lf.a)*(lf.r+breathe)*R*0.91+Math.sin(t*0.8+lf.bob)*2;
-    ctx.fillStyle=lf.h.dark;
-    leafPath(x+2,y+3,lf.size*R,lf.rot);
-    ctx.fillStyle=lf.h.col;
-    leafPath(x,y,lf.size*R,lf.rot);
-    if(lf.h.name==='ほとけのざ' && lf.size>0.07){
-      ctx.beginPath(); ctx.arc(x,y-lf.size*R*0.5,3.2,0,Math.PI*2);
-      ctx.fillStyle='#f2c14e'; ctx.fill();
-    }
-  }
-  // すずな・すずしろの白い実
-  for(let i=0;i<7;i++){
-    const a=t*0.02+i*(Math.PI*2/7), r=0.55+0.18*Math.sin(i*2.3);
-    const x=cx+Math.cos(a)*r*R, y=cy+Math.sin(a)*r*R*0.91+Math.sin(t*0.9+i)*2;
-    ctx.beginPath(); ctx.arc(x,y,R*0.028,0,Math.PI*2);
-    ctx.fillStyle='#fdfbf2'; ctx.fill();
-    ctx.strokeStyle='rgba(180,165,125,.6)'; ctx.stroke();
+  for(const p of pieces){
+    moveParticle(p,dt,0.75);
+    p.rot+=p.spin+Math.hypot(p.vx,p.vy)*0.35*(p.vx>=0?1:-1);
+    drawPiece(p,t);
   }
   ctx.restore();
 
-  // 湯気
-  if(Math.random()<0.16) spawnSteam();
+  if(Math.random()<0.16){
+    const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.6;
+    steams.push({x:cx+Math.cos(a)*r*R,y:cy+Math.sin(a)*r*R*0.9,r:14+Math.random()*26,
+      vy:-(0.18+Math.random()*0.25),vx:(Math.random()-.5)*0.12,life:0,max:420+Math.random()*300});
+  }
   for(let i=steams.length-1;i>=0;i--){
     const s=steams[i]; s.life++;
     const p=s.life/s.max;
-    if(p>=1){ steams.splice(i,1); continue; }
+    if(p>=1){steams.splice(i,1);continue;}
     s.x+=s.vx+Math.sin(t*0.6+s.y*0.02)*0.25; s.y+=s.vy; s.r+=0.12;
     const a=0.15*Math.sin(Math.PI*Math.min(p*1.15,1));
     const g=ctx.createRadialGradient(s.x,s.y,0,s.x,s.y,s.r);
@@ -205,49 +362,55 @@ function draw(now){
     ctx.fillStyle=g;
     ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill();
   }
-
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);
 
-// そっと混ぜる
+/* ---------- 操作：描いた線の通りに混ざる ---------- */
 function stir(x,y){
   stirPower=Math.min(stirPower+0.55,1.4);
   ripples.push({x:x??cx,y:y??cy,r:8,a:0.5});
   chime();
 }
-document.getElementById('stir').addEventListener('click',e=>{e.stopPropagation();stir();});
-// 指でなぞってかき混ぜる：中心まわりの回転方向と速さが渦になる
-let dragging=false, lastAng=0, lastX=0, lastY=0, lastRipple=0;
+document.getElementById('stir').addEventListener('click',e=>{
+  e.stopPropagation();
+  // そっと一回転の流れを入れる
+  for(let i=0;i<24;i++){
+    const a=i/24*Math.PI*2;
+    splat(Math.cos(a)*0.55,Math.sin(a)*0.5,-Math.sin(a)*0.012,Math.cos(a)*0.012,0.45);
+  }
+  stir();
+});
+let dragging=false,lastPX=0,lastPY=0,lastRipple=0;
 cv.addEventListener('pointerdown',e=>{
-  dragging=true;
-  lastAng=Math.atan2(e.clientY-cy,e.clientX-cx);
-  lastX=e.clientX; lastY=e.clientY;
+  dragging=true; lastPX=e.clientX; lastPY=e.clientY;
   stir(e.clientX,e.clientY);
 });
 cv.addEventListener('pointermove',e=>{
   if(!dragging) return;
-  const ang=Math.atan2(e.clientY-cy,e.clientX-cx);
-  let d=ang-lastAng;
-  if(d>Math.PI) d-=Math.PI*2;
-  if(d<-Math.PI) d+=Math.PI*2;
-  const dist=Math.hypot(e.clientX-cx,e.clientY-cy);
-  // 中心に近いほど回転が効きにくいので、距離で重み付け
-  dragVel+=d*0.012*Math.min(dist/R,1.2);
-  dragVel=Math.max(-0.02,Math.min(0.02,dragVel));
-  stirPower=Math.min(stirPower+Math.abs(d)*0.25,1.4);
-  lastAng=ang;
-  const now=performance.now();
-  if(now-lastRipple>90 && Math.hypot(e.clientX-lastX,e.clientY-lastY)>14){
-    ripples.push({x:e.clientX,y:e.clientY,r:6,a:0.35});
-    lastRipple=now; lastX=e.clientX; lastY=e.clientY;
+  const dx=e.clientX-lastPX, dy=e.clientY-lastPY;
+  const dist=Math.hypot(dx,dy);
+  if(dist<1) return;
+  // 線分に沿って流れを置く（速いほど強く、上限あり）
+  const steps=Math.max(1,Math.floor(dist/8));
+  const gain=Math.min(dist,60)*0.0045;
+  for(let i=1;i<=steps;i++){
+    const px=lastPX+dx*i/steps, py=lastPY+dy*i/steps;
+    splat((px-cx)/R,(py-cy)/R,dx/R*gain*steps,dy/R*gain*steps,0.34);
   }
+  stirPower=Math.min(stirPower+dist*0.002,1.4);
+  const now=performance.now();
+  if(now-lastRipple>90 && dist>10){
+    ripples.push({x:e.clientX,y:e.clientY,r:6,a:0.3});
+    lastRipple=now;
+  }
+  lastPX=e.clientX; lastPY=e.clientY;
 });
 const endDrag=()=>{dragging=false;};
 cv.addEventListener('pointerup',endDrag);
 cv.addEventListener('pointercancel',endDrag);
 
-// 詩がゆっくり巡る
+/* ---------- 詩とタイマー ---------- */
 const POEMS=[
   'せり なずな ごぎょう はこべら',
   'ほとけのざ すずな すずしろ',
@@ -261,34 +424,32 @@ const poemEl=document.getElementById('poem');
 let pi=0;
 function poemCycle(){
   poemEl.style.opacity=0;
-  setTimeout(()=>{ poemEl.textContent=POEMS[pi%POEMS.length]; pi++; poemEl.style.opacity=1; },2400);
+  setTimeout(()=>{poemEl.textContent=POEMS[pi%POEMS.length];pi++;poemEl.style.opacity=1;},2400);
 }
 poemCycle(); setInterval(poemCycle,11000);
 
-// 77秒タイマー（終わっても粥は続く）
 const timerEl=document.getElementById('timer');
 const start=Date.now();
 setInterval(()=>{
-  const el=Math.floor((Date.now()-start)/1000);
-  const left=77-el;
-  timerEl.textContent = left>0 ? `あと ${left} 秒` : '77秒、眺めきったもちょ';
+  const left=77-Math.floor((Date.now()-start)/1000);
+  timerEl.textContent=left>0?`あと ${left} 秒`:'77秒、眺めきったもちょ';
 },500);
 
-// 音（任意）：小さな水音と鈴
-let audio=null, soundOn=false;
+/* ---------- 音（任意） ---------- */
+let audio=null,soundOn=false;
 const soundBtn=document.getElementById('sound');
 soundBtn.addEventListener('click',e=>{
   e.stopPropagation();
   soundOn=!soundOn;
   soundBtn.textContent='音：'+(soundOn?'あり':'なし');
-  if(soundOn && !audio) audio=new (window.AudioContext||window.webkitAudioContext)();
-  if(audio && audio.state==='suspended') audio.resume();
+  if(soundOn&&!audio) audio=new (window.AudioContext||window.webkitAudioContext)();
+  if(audio&&audio.state==='suspended') audio.resume();
 });
 function chime(){
   if(!soundOn||!audio) return;
   const notes=[523.25,587.33,659.25,783.99,880];
   const f=notes[Math.floor(Math.random()*notes.length)];
-  const o=audio.createOscillator(), g=audio.createGain();
+  const o=audio.createOscillator(),g=audio.createGain();
   o.type='sine'; o.frequency.value=f;
   g.gain.setValueAtTime(0.0001,audio.currentTime);
   g.gain.exponentialRampToValueAtTime(0.06,audio.currentTime+0.03);
