@@ -91,7 +91,7 @@ function stepFlow(){
     if(i<GN-1){sx+=flow[k+2];sy+=flow[k+3];n++;}
     if(j>0){sx+=flow[k-GN*2];sy+=flow[k-GN*2+1];n++;}
     if(j<GN-1){sx+=flow[k+GN*2];sy+=flow[k+GN*2+1];n++;}
-    tmpFlow[k]=sx/n*0.985; tmpFlow[k+1]=sy/n*0.985;
+    tmpFlow[k]=Math.max(-0.02,Math.min(0.02,sx/n*0.965)); tmpFlow[k+1]=Math.max(-0.02,Math.min(0.02,sy/n*0.965));
   }
   flow.set(tmpFlow);
 }
@@ -131,13 +131,20 @@ function moveParticle(p,dt,flowGain){
   const swirl=0.006+stirPower*0.05;
   p.vx+=(F.x*flowGain - p.y*swirl*0.016 - p.vx)*0.12;
   p.vy+=(F.y*flowGain + p.x*swirl*0.016 - p.vy)*0.12;
+  // 速度に上限（ギュンっと飛ばない）
+  const sp=Math.hypot(p.vx,p.vy), maxSp=0.006;
+  if(sp>maxSp){p.vx*=maxSp/sp; p.vy*=maxSp/sp;}
   p.x+=p.vx*dt; p.y+=p.vy*dt;
-  // お椀の縁で跳ね返る（楕円）
+  // 縁に近づくほど、そっと内側へ戻す（端に寄りっぱなしにならない）
   const e=(p.x*p.x)/0.86+(p.y*p.y)/0.72;
+  if(e>0.5){
+    const pull=(e-0.5)*0.0016;
+    p.vx-=p.x*pull; p.vy-=p.y*pull;
+  }
   if(e>1){
     const s=1/Math.sqrt(e);
     p.x*=s; p.y*=s;
-    p.vx*=-0.3; p.vy*=-0.3;
+    p.vx*=-0.2; p.vy*=-0.2;
   }
 }
 
@@ -393,7 +400,7 @@ cv.addEventListener('pointermove',e=>{
   if(dist<1) return;
   // 線分に沿って流れを置く（速いほど強く、上限あり）
   const steps=Math.max(1,Math.floor(dist/8));
-  const gain=Math.min(dist,60)*0.0045;
+  const gain=Math.min(dist,40)*0.0016;
   for(let i=1;i<=steps;i++){
     const px=lastPX+dx*i/steps, py=lastPY+dy*i/steps;
     splat((px-cx)/R,(py-cy)/R,dx/R*gain*steps,dy/R*gain*steps,0.34);
