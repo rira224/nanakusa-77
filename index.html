@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>七草粥、77秒</title>
 <meta name="description" content="ただ眺めるだけの七草粥。77秒。">
+<meta property="og:title" content="七草粥、77秒">
+<meta property="og:description" content="ただ眺めるだけの七草粥。指でなぞると、描いた線の通りに混ざります。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rira224.github.io/nanakusa-77/">
+<meta property="og:image" content="https://rira224.github.io/nanakusa-77/ogp.png">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { height:100%; overflow:hidden; }
@@ -514,8 +520,7 @@ function makeShareText(){
   return `${line}
 ただ眺めるだけの七草粥「七草粥、77秒」
 指でなぞると、描いた線の通りに混ざるよ。
-https://rira224.github.io/nanakusa-77/
-#七草粥ゲームジャム`;
+https://rira224.github.io/nanakusa-77/`;
 }
 document.getElementById('share').addEventListener('click',e=>{
   e.stopPropagation();
