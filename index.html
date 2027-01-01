@@ -80,7 +80,7 @@ for(let i=0;i<130;i++){
   grains.push({a,r,rot:Math.random()*Math.PI,s:0.008+Math.random()*0.008,bob:Math.random()*Math.PI*2});
 }
 const bubbles=[], steams=[], ripples=[];
-let stirPower=0, t0=performance.now();
+let stirPower=0, dragVel=0, t0=performance.now();
 
 function spawnBubble(){
   const a=Math.random()*Math.PI*2, r=Math.sqrt(Math.random())*0.85;
@@ -134,8 +134,8 @@ function draw(now){
   ctx.beginPath(); ctx.ellipse(cx,cy,R,R*0.91,0,0,Math.PI*2); ctx.clip();
 
   // ゆらぎ（混ぜると強くなる）
-  stirPower*=0.995;
-  const swirl=0.00035+stirPower*0.004;
+  stirPower*=0.995; dragVel*=0.96;
+  const swirl=0.00035+stirPower*0.004+dragVel;
 
   for(const g of grains){
     g.a+=swirl*(1.1-g.r);
@@ -217,7 +217,35 @@ function stir(x,y){
   chime();
 }
 document.getElementById('stir').addEventListener('click',e=>{e.stopPropagation();stir();});
-cv.addEventListener('pointerdown',e=>stir(e.clientX,e.clientY));
+// 指でなぞってかき混ぜる：中心まわりの回転方向と速さが渦になる
+let dragging=false, lastAng=0, lastX=0, lastY=0, lastRipple=0;
+cv.addEventListener('pointerdown',e=>{
+  dragging=true;
+  lastAng=Math.atan2(e.clientY-cy,e.clientX-cx);
+  lastX=e.clientX; lastY=e.clientY;
+  stir(e.clientX,e.clientY);
+});
+cv.addEventListener('pointermove',e=>{
+  if(!dragging) return;
+  const ang=Math.atan2(e.clientY-cy,e.clientX-cx);
+  let d=ang-lastAng;
+  if(d>Math.PI) d-=Math.PI*2;
+  if(d<-Math.PI) d+=Math.PI*2;
+  const dist=Math.hypot(e.clientX-cx,e.clientY-cy);
+  // 中心に近いほど回転が効きにくいので、距離で重み付け
+  dragVel+=d*0.012*Math.min(dist/R,1.2);
+  dragVel=Math.max(-0.02,Math.min(0.02,dragVel));
+  stirPower=Math.min(stirPower+Math.abs(d)*0.25,1.4);
+  lastAng=ang;
+  const now=performance.now();
+  if(now-lastRipple>90 && Math.hypot(e.clientX-lastX,e.clientY-lastY)>14){
+    ripples.push({x:e.clientX,y:e.clientY,r:6,a:0.35});
+    lastRipple=now; lastX=e.clientX; lastY=e.clientY;
+  }
+});
+const endDrag=()=>{dragging=false;};
+cv.addEventListener('pointerup',endDrag);
+cv.addEventListener('pointercancel',endDrag);
 
 // 詩がゆっくり巡る
 const POEMS=[
