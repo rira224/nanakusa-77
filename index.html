@@ -483,11 +483,11 @@ let celebrated=false;
 setInterval(()=>{
   const left=77-Math.floor((Date.now()-start)/1000);
   if(left>0){ timerEl.textContent=`あと ${left} 秒`; return; }
-  timerEl.textContent='77秒、眺めきったもちょ🌿';
+  timerEl.textContent='77秒、眺めきりました🌿';
   if(celebrated) return;
   celebrated=true;
   doneAt=performance.now();
-  poemEl.textContent='無病息災、今年もよろしくもちょ';
+  poemEl.textContent='無病息災、今年もよろしく';
   poemEl.style.opacity=1;
   // そっと一回転＋波紋
   for(let i=0;i<24;i++){
@@ -509,8 +509,8 @@ const shareTextEl=document.getElementById('shareText');
 function makeShareText(){
   const el=Math.floor((Date.now()-start)/1000);
   const line = el>=77
-    ? '七草粥を77秒、ぼーっと眺めきったもちょ🌿'
-    : `七草粥を${el}秒、ぼーっと眺めたもちょ🌿`;
+    ? '七草粥を77秒、ぼーっと眺めきりました🌿'
+    : `七草粥を${el}秒、ぼーっと眺めました🌿`;
   return `${line}
 ただ眺めるだけの七草粥「七草粥、77秒」
 指でなぞると、描いた線の通りに混ざるよ。
